@@ -16,10 +16,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +92,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -105,6 +110,7 @@ import com.sonora.music.domain.formatDuration
 import com.sonora.music.playback.PlayerUiState
 import com.sonora.music.ui.LyricsUiState
 import com.sonora.music.ui.theme.LocalSonoraColors
+import kotlin.math.abs
 
 private enum class PlayerPanelTab { NONE, LYRICS, QUEUE, AUDIO }
 
@@ -138,16 +144,25 @@ fun FullPlayerOverlay(
     var activeTab by remember { mutableStateOf(PlayerPanelTab.NONE) }
     var dragDownAccum by remember { mutableFloatStateOf(0f) }
 
+    // Interactive finger-tracking horizontal swipe to change music
+    var artDragX by remember { mutableFloatStateOf(0f) }
+    var swipeDirection by remember { mutableIntStateOf(1) }
+    val animatedArtDragX by animateFloatAsState(
+        targetValue = artDragX,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "artSwipeX"
+    )
+
     val topGlow by animateColorAsState(
-        targetValue = extra.accent.copy(alpha = 0.42f),
-        animationSpec = tween(800),
+        targetValue = extra.accent.copy(alpha = 0.34f),
+        animationSpec = tween(900),
         label = "playerGlow"
     )
 
     val auraTransition = rememberInfiniteTransition(label = "coverAura")
     val auraScale by auraTransition.animateFloat(
-        initialValue = 0.92f, targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.94f, targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "auraScale"
     )
 
@@ -160,23 +175,23 @@ fun FullPlayerOverlay(
     val displayPosMs = if (isSeeking) (seekFraction * playerState.durationMs).toLong() else playerState.positionMs
 
     val artworkScale by animateFloatAsState(
-        targetValue = if (playerState.isPlaying) 1f else 0.89f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow),
+        targetValue = if (playerState.isPlaying) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
         label = "artScale"
     )
 
     val likeScale by animateFloatAsState(
-        targetValue = if (isLiked) 1.18f else 1f,
-        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isLiked) 1.16f else 1f,
+        animationSpec = spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
         label = "likeScale"
     )
 
-    val blurBgModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier
+    val blurBgModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(72.dp) else Modifier
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF050508))
+            .background(Color(0xFF040406))
             .pointerInput(activeTab) {
                 if (activeTab == PlayerPanelTab.NONE) {
                     detectVerticalDragGestures(
@@ -190,28 +205,33 @@ fun FullPlayerOverlay(
                 }
             }
     ) {
-        // Full-bleed blurred album art background
-        if (!song.highResThumbnailUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = song.highResThumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scale(1.22f)
-                    .then(blurBgModifier)
-                    .alpha(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.52f else 0.24f)
-            )
+        // Crossfading full-bleed blurred artwork backdrop
+        AnimatedContent(
+            targetState = song.highResThumbnailUrl,
+            transitionSpec = { fadeIn(tween(600)) togetherWith fadeOut(tween(500)) },
+            label = "playerBgArt"
+        ) { bgUrl ->
+            if (!bgUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = bgUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scale(1.24f)
+                        .then(blurBgModifier)
+                        .alpha(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.48f else 0.22f)
+                )
+            }
         }
-        // Rich liquid gradient scrim over blurred art
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to topGlow.copy(alpha = 0.38f),
-                        0.45f to Color(0xCC06060A),
-                        1.0f to Color(0xF8000000)
+                        0.0f to topGlow.copy(alpha = 0.34f),
+                        0.48f to Color(0xCC060609),
+                        1.0f to Color(0xFA000000)
                     )
                 )
         )
@@ -227,14 +247,14 @@ fun FullPlayerOverlay(
             Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
-                    .width(42.dp)
+                    .width(40.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.32f))
+                    .background(Color.White.copy(alpha = 0.28f))
             )
             Spacer(Modifier.height(10.dp))
 
-            // Glass Top Header
+            // Minimal Glass Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -242,11 +262,11 @@ fun FullPlayerOverlay(
             ) {
                 GlassCard(
                     shape = CircleShape,
-                    tint = Color.White.copy(alpha = 0.1f),
-                    borderAlpha = 0.2f,
+                    tint = Color.White.copy(alpha = 0.08f),
+                    borderAlpha = 0.16f,
                     modifier = Modifier
                         .size(40.dp)
-                        .bounceClick(pressedScale = 0.88f, onClick = onDismiss)
+                        .bounceClick(pressedScale = 0.9f, onClick = onDismiss)
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White, modifier = Modifier.size(26.dp))
@@ -256,9 +276,8 @@ fun FullPlayerOverlay(
                     Text(
                         text = "NOW PLAYING",
                         style = MaterialTheme.typography.labelSmall,
-                        color = extra.accent,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp
+                        color = Color.White.copy(alpha = 0.58f),
+                        letterSpacing = 1.6.sp
                     )
                     Text(
                         text = playerState.queueSourceLabel,
@@ -270,11 +289,11 @@ fun FullPlayerOverlay(
                 }
                 GlassCard(
                     shape = CircleShape,
-                    tint = Color.White.copy(alpha = 0.1f),
-                    borderAlpha = 0.2f,
+                    tint = Color.White.copy(alpha = 0.08f),
+                    borderAlpha = 0.16f,
                     modifier = Modifier
                         .size(40.dp)
-                        .bounceClick(pressedScale = 0.88f, onClick = onMoreOptions)
+                        .bounceClick(pressedScale = 0.9f, onClick = onMoreOptions)
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.MoreHoriz, "Options", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -282,7 +301,7 @@ fun FullPlayerOverlay(
                 }
             }
 
-            // Center Dynamic Panel (Artwork / Lyrics / Queue / Audio)
+            // Center Dynamic Panel (Swipeable Cover Art / Lyrics / Queue / Audio)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -293,44 +312,101 @@ fun FullPlayerOverlay(
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
-                        (fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.94f)) togetherWith
+                        (fadeIn(tween(240)) + scaleIn(tween(240), initialScale = 0.95f)) togetherWith
                             (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f))
                     },
                     label = "playerPanel"
                 ) { tab ->
                     when (tab) {
                         PlayerPanelTab.NONE -> {
-                            Box(
+                            Column(
                                 modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                // Breathing glowing halo behind artwork when playing
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.86f)
+                                        .fillMaxWidth()
                                         .aspectRatio(1f)
-                                        .scale(if (playerState.isPlaying) auraScale else 0.8f)
-                                        .alpha(if (playerState.isPlaying) 0.55f else 0.15f)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Brush.radialGradient(
-                                                0f to extra.accent.copy(alpha = 0.65f),
-                                                0.65f to extra.accent.copy(alpha = 0.15f),
-                                                1f to Color.Transparent
+                                        .pointerInput(song.id) {
+                                            detectHorizontalDragGestures(
+                                                onHorizontalDrag = { _, delta -> artDragX += delta },
+                                                onDragEnd = {
+                                                    when {
+                                                        artDragX < -110f -> {
+                                                            swipeDirection = 1
+                                                            onSkipNext()
+                                                        }
+                                                        artDragX > 110f -> {
+                                                            swipeDirection = -1
+                                                            onSkipPrevious()
+                                                        }
+                                                    }
+                                                    artDragX = 0f
+                                                },
+                                                onDragCancel = { artDragX = 0f }
                                             )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    // Subtle breathing halo behind artwork
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.84f)
+                                            .aspectRatio(1f)
+                                            .scale(if (playerState.isPlaying) auraScale else 0.8f)
+                                            .alpha(if (playerState.isPlaying) 0.42f else 0.12f)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    0f to extra.accent.copy(alpha = 0.58f),
+                                                    0.65f to extra.accent.copy(alpha = 0.12f),
+                                                    1f to Color.Transparent
+                                                )
+                                            )
+                                    )
+
+                                    AnimatedContent(
+                                        targetState = song,
+                                        transitionSpec = {
+                                            (slideInHorizontally(spring(0.8f, Spring.StiffnessMediumLow)) { it * swipeDirection } + fadeIn(tween(260))) togetherWith
+                                                (slideOutHorizontally(tween(220)) { -it * swipeDirection } + fadeOut(tween(180)))
+                                        },
+                                        label = "swipeArtwork"
+                                    ) { targetSong ->
+                                        val dragRatio = (abs(animatedArtDragX) / 480f).coerceIn(0f, 1f)
+                                        ArtworkImage(
+                                            url = targetSong.highResThumbnailUrl,
+                                            contentDescription = targetSong.title,
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.92f)
+                                                .aspectRatio(1f)
+                                                .graphicsLayer {
+                                                    translationX = animatedArtDragX * 0.72f
+                                                    rotationZ = (animatedArtDragX / 48f).coerceIn(-7f, 7f)
+                                                    val s = artworkScale * (1f - dragRatio * 0.08f)
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    alpha = 1f - dragRatio * 0.28f
+                                                }
+                                                .shadow(
+                                                    32.dp,
+                                                    RoundedCornerShape(26.dp),
+                                                    ambientColor = extra.accent.copy(alpha = 0.35f)
+                                                )
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp)),
+                                            shape = RoundedCornerShape(26.dp),
+                                            iconSize = 72.dp
                                         )
-                                )
-                                ArtworkImage(
-                                    url = song.highResThumbnailUrl,
-                                    contentDescription = song.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.92f)
-                                        .aspectRatio(1f)
-                                        .scale(artworkScale)
-                                        .shadow(34.dp, RoundedCornerShape(28.dp), ambientColor = extra.accent.copy(alpha = 0.4f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp)),
-                                    shape = RoundedCornerShape(28.dp),
-                                    iconSize = 72.dp
+                                    }
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "Swipe artwork to change track",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.34f),
+                                    letterSpacing = 0.4.sp
                                 )
                             }
                         }
@@ -362,11 +438,9 @@ fun FullPlayerOverlay(
             playerState.errorMessage?.let { err ->
                 GlassCard(
                     shape = RoundedCornerShape(14.dp),
-                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.18f),
-                    borderAlpha = 0.25f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                    borderAlpha = 0.24f,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -379,49 +453,60 @@ fun FullPlayerOverlay(
                 }
             }
 
-            // Title / Artist / Animated Heart
+            // Sliding Title / Artist + Spring Like Heart
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = song.displayArtist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.68f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                AnimatedContent(
+                    targetState = song,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(240)) { it / 4 * swipeDirection } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -it / 4 * swipeDirection } + fadeOut(tween(160)))
+                    },
+                    label = "playerTitleMeta",
+                    modifier = Modifier.weight(1f)
+                ) { targetSong ->
+                    Column {
+                        Text(
+                            text = targetSong.title,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = targetSong.displayArtist,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Spacer(Modifier.width(12.dp))
                 GlassCard(
                     shape = CircleShape,
-                    tint = if (isLiked) extra.accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
-                    borderAlpha = if (isLiked) 0.45f else 0.16f,
+                    tint = if (isLiked) extra.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                    borderAlpha = if (isLiked) 0.42f else 0.14f,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(44.dp)
                         .scale(likeScale)
-                        .bounceClick(pressedScale = 0.85f, onClick = onToggleLike)
+                        .bounceClick(pressedScale = 0.86f, onClick = onToggleLike)
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (isLiked) "Unlike" else "Like",
                             tint = if (isLiked) extra.accent else Color.White,
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Seek Slider + Timestamps
             Slider(
@@ -433,7 +518,7 @@ fun FullPlayerOverlay(
                 },
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = extra.accent,
+                    activeTrackColor = Color.White,
                     inactiveTrackColor = Color.White.copy(alpha = 0.18f)
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -442,7 +527,7 @@ fun FullPlayerOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.65f))
+                Text(formatDuration(displayPosMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
                 if (playerState.sleepTimerOption != SleepTimerOption.OFF) {
                     val timerText = if (playerState.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
                         "Timer: End of track"
@@ -451,12 +536,12 @@ fun FullPlayerOverlay(
                     }
                     Text(timerText, style = MaterialTheme.typography.labelSmall, color = extra.accent)
                 }
-                Text(formatDuration(playerState.durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.65f))
+                Text(formatDuration(playerState.durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Primary Glass Transport Controls
+            // Crisp Transport Controls with Play/Pause Morph
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -465,65 +550,72 @@ fun FullPlayerOverlay(
                 IconButton(onClick = onToggleShuffle) {
                     Icon(
                         Icons.Rounded.Shuffle, "Shuffle",
-                        tint = if (playerState.shuffleEnabled) extra.accent else Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(23.dp)
+                        tint = if (playerState.shuffleEnabled) extra.accent else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = onSkipPrevious, modifier = Modifier.size(54.dp)) {
+                IconButton(
+                    onClick = { swipeDirection = -1; onSkipPrevious() },
+                    modifier = Modifier.size(54.dp)
+                ) {
                     Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(38.dp))
                 }
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
-                        .shadow(24.dp, CircleShape, ambientColor = extra.accent.copy(alpha = 0.55f))
+                        .size(74.dp)
+                        .shadow(22.dp, CircleShape, ambientColor = extra.accent.copy(alpha = 0.45f))
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color.White, Color(0xFFEAE8FF))
-                            )
-                        )
-                        .bounceClick(pressedScale = 0.90f, onClick = onTogglePlayPause),
+                        .background(Color.White)
+                        .bounceClick(pressedScale = 0.91f, onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
                     if (playerState.isBuffering && !playerState.isPlaying) {
-                        CircularProgressIndicator(modifier = Modifier.size(30.dp), strokeWidth = 3.dp, color = Color.Black)
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp, color = Color.Black)
                     } else {
-                        Icon(
-                            imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playerState.isPlaying) "Pause" else "Play",
-                            tint = Color(0xFF0A0A0D),
-                            modifier = Modifier.size(40.dp)
-                        )
+                        AnimatedContent(
+                            targetState = playerState.isPlaying,
+                            transitionSpec = {
+                                (scaleIn(spring(0.65f, Spring.StiffnessMedium)) + fadeIn(tween(150))) togetherWith
+                                    (scaleOut(tween(120)) + fadeOut(tween(120)))
+                            },
+                            label = "fullPlayMorph"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                tint = Color(0xFF0A0A0D),
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(54.dp)) {
+                IconButton(
+                    onClick = { swipeDirection = 1; onSkipNext() },
+                    modifier = Modifier.size(54.dp)
+                ) {
                     Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(38.dp))
                 }
                 IconButton(onClick = onCycleRepeat) {
                     val icon = if (playerState.repeatMode == PlaybackRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
                     Icon(
                         icon, "Repeat",
-                        tint = if (playerState.repeatMode != PlaybackRepeatMode.OFF) extra.accent else Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(23.dp)
+                        tint = if (playerState.repeatMode != PlaybackRepeatMode.OFF) extra.accent else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Frosted Glass Segmented Utility Bar
+            // Minimal Frosted Glass Utility Bar
             GlassCard(
                 shape = CircleShape,
                 tint = Color.White.copy(alpha = 0.08f),
-                borderAlpha = 0.18f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp)
+                borderAlpha = 0.14f,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     UtilityTabChip(
@@ -567,15 +659,15 @@ private fun UtilityTabChip(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) extra.accent.copy(alpha = 0.28f) else Color.Transparent)
-            .bounceClick(pressedScale = 0.94f, onClick = onClick)
+            .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+            .bounceClick(pressedScale = 0.95f, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, label, tint = if (selected) extra.accent else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(18.dp))
+        Icon(icon, label, tint = if (selected) extra.accent else Color.White.copy(alpha = 0.62f), modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) extra.accent else Color.White.copy(alpha = 0.65f))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) Color.White else Color.White.copy(alpha = 0.62f))
     }
 }
 
@@ -593,7 +685,7 @@ private fun LyricsPanel(
             CircularProgressIndicator(color = extra.accent, strokeWidth = 2.5.dp)
         }
         lyricsState.result.isInstrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Instrumental track ♪", style = MaterialTheme.typography.titleLarge, color = Color.White.copy(alpha = 0.7f))
+            Text("Instrumental track", style = MaterialTheme.typography.titleLarge, color = Color.White.copy(alpha = 0.7f))
         }
         lyricsState.result.hasSynced -> {
             val lines = lyricsState.result.syncedLines
@@ -625,7 +717,7 @@ private fun LyricsPanel(
                         } else {
                             MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
                         },
-                        color = if (isActive) Color.White else Color.White.copy(alpha = 0.36f),
+                        color = if (isActive) Color.White else Color.White.copy(alpha = 0.34f),
                         textAlign = TextAlign.Start,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -633,14 +725,6 @@ private fun LyricsPanel(
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { onSeek(line.timeMs) }
                             .padding(vertical = 2.dp)
-                    )
-                }
-                item {
-                    Text(
-                        text = "Synced lyrics via ${lyricsState.result.source}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(top = 12.dp)
                     )
                 }
             }
@@ -658,9 +742,9 @@ private fun LyricsPanel(
         }
         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Lyrics, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(44.dp))
+                Icon(Icons.Outlined.Lyrics, null, tint = Color.White.copy(alpha = 0.42f), modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(10.dp))
-                Text("No lyrics found for this track", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.65f))
+                Text("No lyrics available", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.62f))
             }
         }
     }
@@ -699,7 +783,7 @@ private fun QueuePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isCurrent) extra.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                        .background(if (isCurrent) extra.accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
                         .clickable { onSelect(index) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -764,13 +848,13 @@ private fun AudioControlsPanel(
                 Text("Playback Speed", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     speeds.forEach { sp ->
-                        val selected = kotlin.math.abs(currentSpeed - sp) < 0.05f
+                        val selected = abs(currentSpeed - sp) < 0.05f
                         Surface(
                             shape = CircleShape,
                             color = if (selected) extra.accent else Color.White.copy(alpha = 0.1f),
                             modifier = Modifier
                                 .weight(1f)
-                                .bounceClick(pressedScale = 0.92f) { onSetSpeed(sp) }
+                                .bounceClick(pressedScale = 0.94f) { onSetSpeed(sp) }
                         ) {
                             Text(
                                 text = "${sp}x",
@@ -798,11 +882,11 @@ private fun AudioControlsPanel(
                             val selected = sleepTimerOption == opt
                             GlassCard(
                                 shape = RoundedCornerShape(14.dp),
-                                tint = if (selected) extra.accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
-                                borderAlpha = if (selected) 0.55f else 0.14f,
+                                tint = if (selected) extra.accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
+                                borderAlpha = if (selected) 0.5f else 0.12f,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .bounceClick(pressedScale = 0.94f) { onSetSleepTimer(opt) }
+                                    .bounceClick(pressedScale = 0.95f) { onSetSleepTimer(opt) }
                             ) {
                                 Text(
                                     text = if (selected && opt.durationMinutes != null && opt.durationMinutes > 0 && sleepTimerRemainingSec > 0) {
@@ -824,8 +908,8 @@ private fun AudioControlsPanel(
         item {
             GlassCard(
                 shape = RoundedCornerShape(16.dp),
-                tint = Color.White.copy(alpha = 0.08f),
-                borderAlpha = 0.16f
+                tint = Color.White.copy(alpha = 0.07f),
+                borderAlpha = 0.14f
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

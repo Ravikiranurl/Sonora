@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
@@ -39,10 +39,12 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -51,10 +53,10 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * Tactile spring bounce scale on press — gives every interactive element a luxury feel.
+ * Refined, restrained tactile press animation — crisp and responsive like native iOS/Android flagship apps.
  */
 fun Modifier.bounceClick(
-    pressedScale: Float = 0.95f,
+    pressedScale: Float = 0.96f,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
@@ -62,8 +64,8 @@ fun Modifier.bounceClick(
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "bounceScale"
     )
@@ -80,12 +82,12 @@ fun Modifier.bounceClick(
 }
 
 /**
- * Subtle staggered slide-up + fade-in entrance animation for cards, sections, and rows.
+ * Clean staggered slide-up + fade-in entrance with smooth deceleration.
  */
 @Composable
 fun AnimatedEntrance(
     delayMs: Int = 0,
-    offsetYDp: Float = 18f,
+    offsetYDp: Float = 14f,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -96,14 +98,14 @@ fun AnimatedEntrance(
     }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "entranceAlpha"
     )
     val translationY by animateFloatAsState(
         targetValue = if (visible) 0f else offsetYDp,
         animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessLow
+            dampingRatio = 0.88f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "entranceY"
     )
@@ -118,44 +120,50 @@ fun AnimatedEntrance(
 }
 
 /**
- * Multi-layered frosted glass surface with translucent fill, specular top highlight border,
- * and subtle depth — tuned for pure black AMOLED & light themes alike.
+ * Refined, ultra-clean frosted glass container with subtle hairline specular border.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(18.dp),
     tint: Color = Color.Unspecified,
-    borderAlpha: Float = 0.16f,
-    fillAlpha: Float = 0.72f,
+    borderAlpha: Float = 0.12f,
+    fillAlpha: Float = 0.68f,
     elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val extra = LocalSonoraColors.current
-    val isLight = !extra.isAmoled && MaterialTheme.colorScheme.background.red > 0.7f
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val baseFill = if (tint != Color.Unspecified) tint else {
-        if (isLight) Color.White.copy(alpha = 0.82f)
-        else Color(0xFF16161F).copy(alpha = fillAlpha)
+        if (isLight) Color.White.copy(alpha = 0.84f)
+        else Color(0xFF141418).copy(alpha = fillAlpha)
     }
-    val topHighlight = if (isLight) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = borderAlpha)
-    val bottomEdge = if (isLight) Color.Black.copy(alpha = 0.08f) else extra.accent.copy(alpha = borderAlpha * 0.65f)
+    val topBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = borderAlpha)
+    val bottomBorder = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = borderAlpha * 0.35f)
 
     Box(
         modifier = modifier
-            .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, ambientColor = extra.accent.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.6f)) else Modifier)
+            .then(
+                if (elevation > 0.dp) {
+                    Modifier.shadow(
+                        elevation = elevation,
+                        shape = shape,
+                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = 0.55f)
+                    )
+                } else Modifier
+            )
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    0f to baseFill.copy(alpha = (baseFill.alpha + 0.08f).coerceAtMost(0.95f)),
+                    0f to baseFill.copy(alpha = (baseFill.alpha + 0.06f).coerceAtMost(0.96f)),
                     1f to baseFill
                 )
             )
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    0f to topHighlight,
-                    0.5f to Color.White.copy(alpha = if (isLight) 0.25f else 0.05f),
-                    1f to bottomEdge
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    0f to topBorder,
+                    1f to bottomBorder
                 ),
                 shape = shape
             ),
@@ -164,8 +172,8 @@ fun GlassCard(
 }
 
 /**
- * Ambient breathing Aurora glow backdrop drifting lazily behind the entire app.
- * Uses real GPU blur on Android 12+ (API 31+) and smooth radial gradients on older devices.
+ * Tasteful, subtle GPU-blurred ambient glow behind the OLED black canvas.
+ * Smoothly shifts hue to match the currently playing track without overpowering the music.
  */
 @Composable
 fun AuroraAmbientBackground(
@@ -173,90 +181,63 @@ fun AuroraAmbientBackground(
     intensity: Float = 1f
 ) {
     val extra = LocalSonoraColors.current
-    val isLight = !extra.isAmoled && MaterialTheme.colorScheme.background.red > 0.7f
-    val primaryGlow by animateColorAsState(
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val glowColor by animateColorAsState(
         targetValue = extra.accent,
-        animationSpec = tween(durationMillis = 1200),
-        label = "auroraPrimary"
-    )
-    val secondaryGlow by animateColorAsState(
-        targetValue = Color(
-            red = (extra.accent.red * 0.55f + 0.25f).coerceIn(0f, 1f),
-            green = (extra.accent.green * 0.4f + 0.15f).coerceIn(0f, 1f),
-            blue = (extra.accent.blue * 0.85f + 0.15f).coerceIn(0f, 1f),
-            alpha = 1f
-        ),
-        animationSpec = tween(durationMillis = 1400),
-        label = "auroraSecondary"
+        animationSpec = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+        label = "ambientHue"
     )
 
-    val transition = rememberInfiniteTransition(label = "aurora")
+    val transition = rememberInfiniteTransition(label = "ambientDrift")
     val driftX by transition.animateFloat(
-        initialValue = -28f, targetValue = 36f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = -22f, targetValue = 28f,
+        animationSpec = infiniteRepeatable(tween(12000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "driftX"
     )
     val driftY by transition.animateFloat(
-        initialValue = -18f, targetValue = 28f,
-        animationSpec = infiniteRepeatable(tween(11500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = -14f, targetValue = 22f,
+        animationSpec = infiniteRepeatable(tween(14000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "driftY"
     )
-    val pulse by transition.animateFloat(
-        initialValue = 0.88f, targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(tween(7500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
+    val breathe by transition.animateFloat(
+        initialValue = 0.92f, targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breathe"
     )
 
-    val orbAlpha = (if (isLight) 0.18f else 0.24f) * intensity
-    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(90.dp) else Modifier
+    val alphaScale = (if (isLight) 0.12f else 0.16f) * intensity
+    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(100.dp) else Modifier
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Top-left primary accent aurora orb
         Box(
             modifier = Modifier
-                .offset { IntOffset(driftX.roundToInt() - 120, driftY.roundToInt() - 140) }
+                .offset { IntOffset(driftX.roundToInt() - 100, driftY.roundToInt() - 180) }
+                .size(380.dp)
+                .scale(breathe)
+                .then(blurMod)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        0f to glowColor.copy(alpha = alphaScale),
+                        0.55f to glowColor.copy(alpha = alphaScale * 0.3f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((180 - driftX).roundToInt(), 1480) }
                 .size(340.dp)
-                .scale(pulse)
+                .scale(2f - breathe)
                 .then(blurMod)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        0f to primaryGlow.copy(alpha = orbAlpha),
-                        0.6f to primaryGlow.copy(alpha = orbAlpha * 0.3f),
-                        1f to Color.Transparent
-                    )
-                )
-        )
-        // Top-right cool complementary aurora orb
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((220 - driftX * 0.8f).roundToInt(), (110 + driftY).roundToInt()) }
-                .size(280.dp)
-                .scale(2f - pulse)
-                .then(blurMod)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        0f to secondaryGlow.copy(alpha = orbAlpha * 0.72f),
-                        0.65f to secondaryGlow.copy(alpha = orbAlpha * 0.18f),
-                        1f to Color.Transparent
-                    )
-                )
-        )
-        // Bottom subtle glow behind floating glass dock
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((60 + driftX * 0.5f).roundToInt(), 1550) }
-                .size(320.dp)
-                .then(blurMod)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        0f to primaryGlow.copy(alpha = orbAlpha * 0.38f),
+                        0f to glowColor.copy(alpha = alphaScale * 0.45f),
                         1f to Color.Transparent
                     )
                 )
@@ -264,9 +245,6 @@ fun AuroraAmbientBackground(
     }
 }
 
-/**
- * Gently pulsing live dot indicator (used next to SONORA wordmark & live badges).
- */
 @Composable
 fun LivePulseDot(
     color: Color,
@@ -274,16 +252,16 @@ fun LivePulseDot(
 ) {
     val transition = rememberInfiniteTransition(label = "liveDot")
     val scale by transition.animateFloat(
-        initialValue = 0.8f, targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        initialValue = 0.85f, targetValue = 1.65f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "dotRingScale"
     )
     val alpha by transition.animateFloat(
-        initialValue = 0.7f, targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        initialValue = 0.6f, targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "dotRingAlpha"
     )
-    Box(modifier = modifier.size(10.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+    Box(modifier = modifier.size(10.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .size(10.dp)
@@ -294,16 +272,13 @@ fun LivePulseDot(
         )
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(5.dp)
                 .clip(CircleShape)
                 .background(color)
         )
     }
 }
 
-/**
- * Smooth shimmer brush for glass loading skeletons.
- */
 @Composable
 fun rememberGlassShimmerBrush(): Brush {
     val transition = rememberInfiniteTransition(label = "glassShimmer")
@@ -311,16 +286,16 @@ fun rememberGlassShimmerBrush(): Brush {
         initialValue = 0f,
         targetValue = 900f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            animation = tween(durationMillis = 1350, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmerX"
     )
-    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-    val highlight = Color.White.copy(alpha = 0.14f)
+    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+    val highlight = Color.White.copy(alpha = 0.1f)
     return Brush.linearGradient(
         colors = listOf(base, highlight, base),
-        start = androidx.compose.ui.geometry.Offset(translate - 320f, 0f),
-        end = androidx.compose.ui.geometry.Offset(translate, 240f)
+        start = Offset(translate - 320f, 0f),
+        end = Offset(translate, 220f)
     )
 }

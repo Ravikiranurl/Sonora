@@ -238,49 +238,25 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                             MainTab.HOME -> HomeScreen(
                                 homeState = homeState,
                                 recentlyPlayed = recentlyPlayed,
-                                likedCount = likedSongs.size,
-                                downloadCount = downloadedSongs.size,
-                                likedIds = likedIds,
                                 currentSongId = playerState.currentSong?.id,
                                 isPlaying = playerState.isPlaying,
-                                downloadedIds = downloadedIds,
                                 accountAvatarUrl = settings.ytAccountAvatarUrl,
                                 isSignedIn = settings.isSignedIn,
                                 bottomPadding = contentBottomPadding,
-                                onMoodClick = { params -> viewModel.loadHome(params) },
                                 onShelfItemClick = { item ->
                                     viewModel.handleShelfItemClick(item, openRemoteDetail)
                                 },
-                                onPlaySong = { song -> viewModel.player.playSong(song, "Quick Picks") },
-                                onPlayQueue = { list, label, shuffle ->
-                                    viewModel.player.playQueue(list, 0, label, shuffle)
-                                },
-                                onToggleLike = viewModel::toggleLike,
+                                onPlaySong = { song -> viewModel.player.playSong(song, "Music") },
                                 onSongMore = { song ->
                                     optionSong = song
                                     optionRemoveFromPlaylistId = null
                                 },
                                 onQuickSearchClick = { activeTab = MainTab.SEARCH },
-                                onVibeSearch = { q ->
-                                    activeTab = MainTab.SEARCH
-                                    viewModel.executeSearch(q)
-                                },
-                                onOpenLiked = {
-                                    lastDetailRequest = null
-                                    showingDetail = true
-                                    viewModel.openLikedSongsDetail()
-                                },
-                                onOpenDownloads = {
-                                    lastDetailRequest = null
-                                    showingDetail = true
-                                    viewModel.openDownloadsDetail()
-                                },
-                                onOpenLibrary = { activeTab = MainTab.LIBRARY },
                                 onAccountClick = {
                                     if (settings.isSignedIn) activeTab = MainTab.SETTINGS
                                     else showingLogin = true
                                 },
-                                onRetry = { viewModel.loadHome(homeState.selectedMoodParams) }
+                                onRetry = { viewModel.loadHome(null) }
                             )
 
                             MainTab.SEARCH -> SearchScreen(
@@ -498,17 +474,17 @@ private fun FloatingGlassDock(
 ) {
     val extra = LocalSonoraColors.current
     val isLight = !extra.isAmoled && MaterialTheme.colorScheme.background.red > 0.7f
-    val dockTint = if (isLight) Color.White.copy(alpha = 0.88f) else Color(0xFF12121A).copy(alpha = 0.84f)
+    val dockTint = if (isLight) Color.White.copy(alpha = 0.9f) else Color(0xFF121218).copy(alpha = 0.88f)
 
     GlassCard(
         shape = CircleShape,
         tint = dockTint,
-        borderAlpha = 0.22f,
-        elevation = 20.dp,
+        borderAlpha = 0.14f,
+        elevation = 16.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(64.dp)
+            .padding(horizontal = 20.dp)
+            .height(60.dp)
     ) {
         Row(
             modifier = Modifier
@@ -519,21 +495,22 @@ private fun FloatingGlassDock(
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = activeTab == tab
-                val tint = if (selected) extra.accent else extra.textMuted
+                val tint = if (selected) MaterialTheme.colorScheme.onBackground else extra.textMuted
                 val pillWidth by animateDpAsState(
-                    targetValue = if (selected) 94.dp else 46.dp,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    targetValue = if (selected) 96.dp else 46.dp,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
                     label = "dockPill"
                 )
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(46.dp)
                         .width(pillWidth)
                         .clip(CircleShape)
                         .background(
-                            if (selected) extra.accent.copy(alpha = 0.2f) else Color.Transparent
+                            if (selected) Color.White.copy(alpha = if (isLight) 0.6f else 0.12f)
+                            else Color.Transparent
                         )
-                        .bounceClick(pressedScale = 0.9f) { onSelectTab(tab) },
+                        .bounceClick(pressedScale = 0.92f) { onSelectTab(tab) },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(

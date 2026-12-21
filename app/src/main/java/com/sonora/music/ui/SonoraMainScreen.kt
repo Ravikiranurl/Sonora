@@ -3,14 +3,10 @@ package com.sonora.music.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -59,18 +55,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonora.music.domain.DetailType
 import com.sonora.music.domain.Song
-import com.sonora.music.ui.components.AuroraAmbientBackground
 import com.sonora.music.ui.components.CreatePlaylistDialog
+import com.sonora.music.ui.components.EqualizerBottomSheet
 import com.sonora.music.ui.components.FloatingMiniPlayer
 import com.sonora.music.ui.components.FullPlayerOverlay
-import com.sonora.music.ui.components.GlassCard
 import com.sonora.music.ui.components.PlaylistPickerSheet
 import com.sonora.music.ui.components.SongOptionsSheet
-import com.sonora.music.ui.components.bounceClick
 import com.sonora.music.ui.screens.DetailScreen
 import com.sonora.music.ui.screens.HomeScreen
 import com.sonora.music.ui.screens.LibraryScreen
@@ -115,6 +111,7 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
     var showingDetail by remember { mutableStateOf(false) }
     var showingLogin by remember { mutableStateOf(false) }
+    var showEqSheet by remember { mutableStateOf(false) }
     var lastDetailRequest by remember { mutableStateOf<Pair<String, DetailType>?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
 
@@ -153,25 +150,20 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Ambient drifting & breathing GPU-blurred Aurora backdrop across the entire app
-        AuroraAmbientBackground()
-
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = if (playerState.currentSong != null) 168.dp else 94.dp)
+                    modifier = Modifier.padding(bottom = if (playerState.currentSong != null) 140.dp else 72.dp)
                 )
             },
             bottomBar = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.Transparent)
-                        .navigationBarsPadding()
-                        .padding(bottom = 10.dp)
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
                     FloatingMiniPlayer(
                         playerState = playerState,
@@ -179,9 +171,9 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                         onTogglePlayPause = { viewModel.player.togglePlayPause() },
                         onSkipNext = { viewModel.player.skipNext() },
                         onSkipPrevious = { viewModel.player.skipPrevious() },
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
-                    FloatingGlassDock(
+                    CrispBottomBar(
                         activeTab = activeTab,
                         onSelectTab = { tab ->
                             activeTab = tab
@@ -202,10 +194,9 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                 AnimatedContent(
                     targetState = if (showingDetail) null else activeTab,
                     transitionSpec = {
-                        (fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
-                            (fadeOut(tween(170)) + scaleOut(tween(170), targetScale = 0.98f))
+                        fadeIn(tween(150, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(110))
                     },
-                    label = "screenTransition"
+                    label = "tabFade"
                 ) { tab ->
                     if (tab == null) {
                         DetailScreen(
@@ -331,7 +322,8 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                                 onClearLyricsCache = viewModel::clearLyricsCache,
                                 onClearHistory = viewModel::clearHistory,
                                 onSignInClick = { showingLogin = true },
-                                onSignOutClick = viewModel::signOutYouTube
+                                onSignOutClick = viewModel::signOutYouTube,
+                                onOpenEqualizer = { showEqSheet = true }
                             )
                         }
                     }
@@ -349,6 +341,7 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
             FullPlayerOverlay(
                 playerState = playerState,
                 lyricsState = lyricsState,
+                eqSettings = settings.eqSettings,
                 isLiked = currentSong?.id in likedIds,
                 skipSilence = settings.skipSilence,
                 onDismiss = { playerExpanded = false },
@@ -372,7 +365,12 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                 onClearQueue = { viewModel.player.clearQueue() },
                 onSetSpeed = { sp -> viewModel.player.setPlaybackSpeed(sp) },
                 onSetSleepTimer = viewModel::setSleepTimer,
-                onToggleSkipSilence = viewModel::setSkipSilence
+                onToggleSkipSilence = viewModel::setSkipSilence,
+                onToggleEqEnabled = viewModel::toggleEqEnabled,
+                onSelectEqPreset = viewModel::selectEqPreset,
+                onEqBandChange = viewModel::updateEqBand,
+                onEqBassBoostChange = viewModel::updateEqBassBoost,
+                onResetEq = viewModel::resetEq
             )
         }
         // Full-screen YouTube / Google Login WebView Overlay
@@ -452,6 +450,18 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
         )
     }
 
+    if (showEqSheet) {
+        EqualizerBottomSheet(
+            eqSettings = settings.eqSettings,
+            onDismiss = { showEqSheet = false },
+            onToggleEnabled = viewModel::toggleEqEnabled,
+            onSelectPreset = viewModel::selectEqPreset,
+            onBandChange = viewModel::updateEqBand,
+            onBassBoostChange = viewModel::updateEqBassBoost,
+            onReset = viewModel::resetEq
+        )
+    }
+
     editingPlaylist?.let { (id, name, desc) ->
         CreatePlaylistDialog(
             initialName = name,
@@ -468,73 +478,54 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
 }
 
 @Composable
-private fun FloatingGlassDock(
+private fun CrispBottomBar(
     activeTab: MainTab,
     onSelectTab: (MainTab) -> Unit
 ) {
     val extra = LocalSonoraColors.current
-    val isLight = !extra.isAmoled && MaterialTheme.colorScheme.background.red > 0.7f
-    val dockTint = if (isLight) Color.White.copy(alpha = 0.9f) else Color(0xFF121218).copy(alpha = 0.88f)
-
-    GlassCard(
-        shape = CircleShape,
-        tint = dockTint,
-        borderAlpha = 0.14f,
-        elevation = 16.dp,
+    val haptic = LocalHapticFeedback.current
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .height(60.dp)
+            .background(extra.navBarBackground)
+            .navigationBarsPadding()
     ) {
+        HorizontalDivider(color = extra.hairline, thickness = 0.6.dp)
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = activeTab == tab
                 val tint = if (selected) MaterialTheme.colorScheme.onBackground else extra.textMuted
-                val pillWidth by animateDpAsState(
-                    targetValue = if (selected) 96.dp else 46.dp,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                    label = "dockPill"
-                )
-                Box(
+                Column(
                     modifier = Modifier
-                        .height(46.dp)
-                        .width(pillWidth)
+                        .weight(1f)
                         .clip(CircleShape)
-                        .background(
-                            if (selected) Color.White.copy(alpha = if (isLight) 0.6f else 0.12f)
-                            else Color.Transparent
-                        )
-                        .bounceClick(pressedScale = 0.92f) { onSelectTab(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        AnimatedVisibility(visible = selected) {
-                            Row {
-                                Spacer(Modifier.size(6.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tint,
-                                    maxLines = 1
-                                )
-                            }
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectTab(tab)
                         }
-                    }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.label,
+                        tint = tint,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tint
+                    )
                 }
             }
         }

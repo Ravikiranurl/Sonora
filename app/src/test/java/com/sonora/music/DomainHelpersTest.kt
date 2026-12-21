@@ -94,4 +94,13 @@ class DomainHelpersTest {
         assertEquals(false, YouTubeAuth.hasValidSession("PREF=f1=500; YSC=123"))
         assertEquals(null, YouTubeAuth.buildAuthorizationHeader("PREF=f1=500"))
     }
+
+    @Test
+    fun eqPresets_allHaveFiveBands() {
+        com.sonora.music.playback.EqPreset.entries.forEach { preset ->
+            assertEquals(5, preset.bandsDb.size)
+            assertTrue(preset.bassPercent in 0..100)
+        }
+        assertEquals(5, com.sonora.music.playback.EqSettings.BAND_LABELS.size)
+    }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -74,6 +75,7 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -263,6 +265,17 @@ fun SettingsScreen(
                         }
                     }
                 }
+                HorizontalDivider(color = extra.hairline)
+                SettingsActionRow(
+                    icon = Icons.Rounded.Equalizer,
+                    title = "Equalizer & Bass Boost",
+                    subtitle = if (settings.eqSettings.enabled) {
+                        "Active • ${settings.eqSettings.preset.label} preset"
+                    } else {
+                        "5-band EQ, presets & bass boost"
+                    },
+                    onClick = onOpenEqualizer
+                )
                 HorizontalDivider(color = extra.hairline)
                 SettingsToggleRow(
                     icon = Icons.Outlined.GraphicEq,

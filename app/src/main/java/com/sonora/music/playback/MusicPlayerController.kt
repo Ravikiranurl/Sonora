@@ -146,6 +146,7 @@ class MusicPlayerController(
                         val settings = repository.settings.first()
                         applySkipSilence(settings.skipSilence)
                         applyAudioQuality(settings.audioQuality)
+                        applyEqSettings(settings.eqSettings)
                     }
                     pendingAction?.let { action ->
                         pendingAction = null
@@ -379,6 +380,17 @@ class MusicPlayerController(
         val controller = mediaController ?: return
         val args = Bundle().apply { putString(SonoraPlaybackService.ARG_QUALITY, quality.name) }
         controller.sendCustomCommand(SessionCommand(SonoraPlaybackService.CMD_SET_QUALITY, Bundle.EMPTY), args)
+    }
+
+    fun applyEqSettings(eq: EqSettings) {
+        val controller = mediaController ?: return
+        val args = Bundle().apply {
+            putBoolean(SonoraPlaybackService.ARG_EQ_ENABLED, eq.enabled)
+            putString(SonoraPlaybackService.ARG_EQ_PRESET, eq.preset.name)
+            putFloatArray(SonoraPlaybackService.ARG_EQ_BANDS, eq.bandsDb.toFloatArray())
+            putInt(SonoraPlaybackService.ARG_EQ_BASS, eq.bassBoostPercent)
+        }
+        controller.sendCustomCommand(SessionCommand(SonoraPlaybackService.CMD_SET_EQ, Bundle.EMPTY), args)
     }
 
     fun setSleepTimer(option: SleepTimerOption) {

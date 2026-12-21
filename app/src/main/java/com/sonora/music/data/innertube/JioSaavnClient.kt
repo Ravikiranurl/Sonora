@@ -177,6 +177,60 @@ class JioSaavnClient(
         }
 
     /**
+     * Fast direct catalog search returning playable full-length tracks (used to enrich/fallback search).
+     */
+    suspend fun searchSongs(query: String, limit: Int = 15): List<com.sonora.music.domain.Song> =
+        withContext(Dispatchers.IO) {
+            if (query.isBlank()) return@withContext emptyList()
+            val url = "https://www.jiosaavn.com/api.php".toHttpUrl().newBuilder()
+                .addQueryParameter("__call", "search.getResults")
+                .addQueryParameter("q", query.trim())
+                .addQueryParameter("_format", "json")
+                .addQueryParameter("_marker", "0")
+                .addQueryParameter("api_version", "4")
+                .addQueryParameter("ctx", "web6dot0")
+                .addQueryParameter("n", limit.toString())
+                .addQueryParameter("p", "1")
+                .build()
+            val req = Request.Builder().url(url).header("User-Agent", DESKTOP_UA).build()
+            val body = httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                resp.body?.string().orEmpty()
+            }
+            val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                ?: return@withContext emptyList()
+            val out = mutableListOf<com.sonora.music.domain.Song>()
+            for (el in root.saavnArr("results").orEmpty()) {
+                val obj = el.saavnObj() ?: continue
+                val id = obj.saavnStr("id") ?: continue
+                val title = htmlUnescape(obj.saavnStr("title").orEmpty())
+                if (title.isBlank()) continue
+                val more = obj.saavnObj("more_info")
+                val artist = htmlUnescape(
+                    more?.saavnObj("artistMap")?.saavnArr("primary_artists")
+                        ?.mapNotNull { it.saavnObj()?.saavnStr("name") }
+                        ?.joinToString(", ")
+                        .orEmpty()
+                        .ifBlank { obj.saavnStr("subtitle").orEmpty() }
+                )
+                val album = more?.saavnStr("album")?.let(::htmlUnescape)
+                val durMs = (more?.saavnStr("duration")?.toLongOrNull() ?: 0L) * 1000L
+                val img = upgradeSaavnArt(obj.saavnStr("image"))
+                out.add(
+                    com.sonora.music.domain.Song(
+                        id = "saavn_$id",
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        durationMs = durMs,
+                        thumbnailUrl = img
+                    )
+                )
+            }
+            out
+        }
+
+    /**
      * Fetches rich supplementary trending songs from JioSaavn Launch Data
      * so the Home screen is never sparse even on a brand-new install.
      */

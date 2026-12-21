@@ -116,6 +116,7 @@ class MusicRepository(
     suspend fun setAudioQuality(quality: AudioQuality) = prefs.setAudioQuality(quality)
     suspend fun setSkipSilence(enabled: Boolean) = prefs.setSkipSilence(enabled)
     suspend fun setAutoplayRadio(enabled: Boolean) = prefs.setAutoplayRadio(enabled)
+    suspend fun setEqSettings(eq: com.sonora.music.playback.EqSettings) = prefs.setEqSettings(eq)
     suspend fun addRecentSearch(query: String) = prefs.addRecentSearch(query)
     suspend fun removeRecentSearch(query: String) = prefs.removeRecentSearch(query)
     suspend fun clearRecentSearches() = prefs.clearRecentSearches()

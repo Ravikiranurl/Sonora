@@ -125,37 +125,19 @@ fun EqualizerBars(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "eq")
-    val b1 by transition.animateFloat(
-        initialValue = 0.25f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b1"
-    )
-    val b2 by transition.animateFloat(
-        initialValue = 0.9f, targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b2"
-    )
-    val b3 by transition.animateFloat(
-        initialValue = 0.35f, targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b3"
-    )
+    // Lightweight static-height bars (zero continuous GPU animation overhead)
+    val heights = if (isPlaying) listOf(0.55f, 1.0f, 0.7f) else listOf(0.35f, 0.6f, 0.35f)
     Row(
-        modifier = modifier.height(16.dp),
+        modifier = modifier.height(14.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        listOf(
-            if (isPlaying) b1 else 0.35f,
-            if (isPlaying) b2 else 0.65f,
-            if (isPlaying) b3 else 0.4f
-        ).forEach { fraction ->
+        heights.forEach { fraction ->
             Box(
                 modifier = Modifier
-                    .width(3.dp)
-                    .height((14f * fraction).dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .width(2.5.dp)
+                    .height((13f * fraction).dp)
+                    .clip(RoundedCornerShape(1.5.dp))
                     .background(color)
             )
         }

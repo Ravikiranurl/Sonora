@@ -5,11 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sonora.music.data.innertube.YouTubeAuth
 import com.sonora.music.domain.AudioQuality
 import com.sonora.music.domain.ThemeMode
+import com.sonora.music.playback.EqPreset
+import com.sonora.music.playback.EqSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -27,7 +30,8 @@ data class UserSettings(
     val ytCookie: String? = null,
     val ytAccountName: String? = null,
     val ytAccountHandle: String? = null,
-    val ytAccountAvatarUrl: String? = null
+    val ytAccountAvatarUrl: String? = null,
+    val eqSettings: EqSettings = EqSettings()
 ) {
     val isSignedIn: Boolean
         get() = YouTubeAuth.hasValidSession(ytCookie)
@@ -47,6 +51,10 @@ class AppPreferences(private val context: Context) {
         val YT_ACCOUNT_NAME = stringPreferencesKey("yt_account_name")
         val YT_ACCOUNT_HANDLE = stringPreferencesKey("yt_account_handle")
         val YT_ACCOUNT_AVATAR = stringPreferencesKey("yt_account_avatar")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS = stringPreferencesKey("eq_bands")
+        val EQ_BASS = intPreferencesKey("eq_bass")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -60,6 +68,13 @@ class AppPreferences(private val context: Context) {
             runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
         } ?: emptyList()
 
+        val eqPreset = prefs[Keys.EQ_PRESET]?.let { name ->
+            EqPreset.entries.firstOrNull { it.name == name }
+        } ?: EqPreset.FLAT
+        val eqBands = prefs[Keys.EQ_BANDS]?.let { raw ->
+            runCatching { json.decodeFromString<List<Float>>(raw) }.getOrNull()
+        }?.takeIf { it.size == 5 } ?: eqPreset.bandsDb
+
         UserSettings(
             themeMode = theme,
             dynamicAccent = prefs[Keys.DYNAMIC_ACCENT] ?: true,
@@ -70,7 +85,13 @@ class AppPreferences(private val context: Context) {
             ytCookie = prefs[Keys.YT_COOKIE],
             ytAccountName = prefs[Keys.YT_ACCOUNT_NAME],
             ytAccountHandle = prefs[Keys.YT_ACCOUNT_HANDLE],
-            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]
+            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR],
+            eqSettings = EqSettings(
+                enabled = prefs[Keys.EQ_ENABLED] ?: false,
+                preset = eqPreset,
+                bandsDb = eqBands,
+                bassBoostPercent = prefs[Keys.EQ_BASS] ?: 0
+            )
         )
     }
 
@@ -92,6 +113,15 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoplayRadio(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTOPLAY_RADIO] = enabled }
+    }
+
+    suspend fun setEqSettings(eq: EqSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = eq.enabled
+            prefs[Keys.EQ_PRESET] = eq.preset.name
+            prefs[Keys.EQ_BANDS] = json.encodeToString(eq.bandsDb)
+            prefs[Keys.EQ_BASS] = eq.bassBoostPercent.coerceIn(0, 100)
+        }
     }
 
     suspend fun setYouTubeAccount(

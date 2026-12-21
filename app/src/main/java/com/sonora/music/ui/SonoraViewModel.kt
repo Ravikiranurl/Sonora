@@ -179,7 +179,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         suggestionJob = viewModelScope.launch {
-            delay(260L)
+            delay(180L)
             val list = runCatching { repo.fetchSearchSuggestions(newQuery) }.getOrDefault(emptyList())
             _searchState.update { it.copy(suggestions = list) }
         }
@@ -427,6 +427,51 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAutoplayRadio(enabled: Boolean) {
         viewModelScope.launch { repo.setAutoplayRadio(enabled) }
+    }
+
+    private fun updateEq(eq: com.sonora.music.playback.EqSettings) {
+        player.applyEqSettings(eq)
+        viewModelScope.launch { repo.setEqSettings(eq) }
+    }
+
+    fun toggleEqEnabled(enabled: Boolean) {
+        updateEq(settings.value.eqSettings.copy(enabled = enabled))
+    }
+
+    fun selectEqPreset(preset: com.sonora.music.playback.EqPreset) {
+        updateEq(
+            settings.value.eqSettings.copy(
+                enabled = true,
+                preset = preset,
+                bandsDb = preset.bandsDb,
+                bassBoostPercent = preset.bassPercent
+            )
+        )
+    }
+
+    fun updateEqBand(index: Int, valueDb: Float) {
+        val current = settings.value.eqSettings
+        val mutable = current.bandsDb.toMutableList()
+        if (index in mutable.indices) {
+            mutable[index] = valueDb.coerceIn(-12f, 12f)
+        }
+        updateEq(current.copy(enabled = true, preset = com.sonora.music.playback.EqPreset.CUSTOM, bandsDb = mutable))
+    }
+
+    fun updateEqBassBoost(percent: Int) {
+        val current = settings.value.eqSettings
+        updateEq(current.copy(enabled = true, bassBoostPercent = percent.coerceIn(0, 100)))
+    }
+
+    fun resetEq() {
+        updateEq(
+            com.sonora.music.playback.EqSettings(
+                enabled = true,
+                preset = com.sonora.music.playback.EqPreset.FLAT,
+                bandsDb = com.sonora.music.playback.EqPreset.FLAT.bandsDb,
+                bassBoostPercent = 0
+            )
+        )
     }
 
     fun setSleepTimer(option: SleepTimerOption) {

@@ -387,30 +387,33 @@ class InnerTubeClient(
     }
 
     suspend fun search(query: String, filter: SearchFilter = SearchFilter.ALL): SearchResults {
-        val body = buildJsonObject {
-            put("context", webRemixContext())
-            put("query", query)
-            filter.params?.let { put("params", it) }
-        }
-        val root = postMusic("search", body)
-        val tabs = root.obj("contents")
+        val songs = mutableListOf<Song>()
+        val albums = mutableListOf<AlbumSummary>()
+        val artists = mutableListOf<ArtistSummary>()
+        val playlists = mutableListOf<PlaylistSummary>()
+
+        val ytRes = runCatching {
+            val body = buildJsonObject {
+                put("context", webRemixContext())
+                put("query", query)
+                filter.params?.let { put("params", it) }
+            }
+            postMusic("search", body)
+        }.getOrNull()
+
+        val sectionList = ytRes?.obj("contents")
             ?.obj("tabbedSearchResultsRenderer")
             ?.arr("tabs")
-            .orEmpty()
-        val sectionList = tabs.firstOrNull()?.obj()
+            ?.firstOrNull()?.obj()
             ?.obj("tabRenderer")
             ?.obj("content")
             ?.obj("sectionListRenderer")
             ?.arr("contents")
             .orEmpty()
 
-        val songs = mutableListOf<Song>()
-        val albums = mutableListOf<AlbumSummary>()
-        val artists = mutableListOf<ArtistSummary>()
-        val playlists = mutableListOf<PlaylistSummary>()
-
         for (sec in sectionList) {
             val secObj = sec.obj() ?: continue
+
             // Top card result
             secObj.obj("musicCardShelfRenderer")?.let { card ->
                 val title = extractRunsText(card.obj("title"))
@@ -449,12 +452,21 @@ class InnerTubeClient(
                 }
             }
 
-            val shelf = secObj.obj("musicShelfRenderer") ?: continue
-            val shelfContents = shelf.arr("contents").orEmpty()
-            for (item in shelfContents) {
-                val renderer = item.obj()?.obj("musicResponsiveListItemRenderer") ?: continue
-                val classified = classifyListItem(renderer)
-                when (classified) {
+            // Handle BOTH direct musicShelfRenderer AND YouTube's newer itemSectionRenderer wrapper!
+            val candidateRenderers = mutableListOf<JsonObject>()
+            secObj.obj("musicShelfRenderer")?.arr("contents")?.forEach { entry ->
+                entry.obj()?.obj("musicResponsiveListItemRenderer")?.let(candidateRenderers::add)
+            }
+            secObj.obj("itemSectionRenderer")?.arr("contents")?.forEach { entry ->
+                val eObj = entry.obj() ?: return@forEach
+                eObj.obj("musicResponsiveListItemRenderer")?.let(candidateRenderers::add)
+                eObj.obj("musicShelfRenderer")?.arr("contents")?.forEach { nested ->
+                    nested.obj()?.obj("musicResponsiveListItemRenderer")?.let(candidateRenderers::add)
+                }
+            }
+
+            for (renderer in candidateRenderers) {
+                when (val classified = classifyListItem(renderer)) {
                     is ClassifiedItem.SongItem -> songs.add(classified.song)
                     is ClassifiedItem.AlbumItem -> albums.add(classified.album)
                     is ClassifiedItem.ArtistItem -> artists.add(classified.artist)
@@ -462,6 +474,12 @@ class InnerTubeClient(
                     null -> Unit
                 }
             }
+        }
+
+        // Fast JioSaavn fallback/enrichment when searching Songs or All
+        if ((filter == SearchFilter.ALL || filter == SearchFilter.SONGS) && songs.size < 5) {
+            val fallbackSongs = runCatching { jioSaavn.searchSongs(query, 15) }.getOrDefault(emptyList())
+            songs.addAll(fallbackSongs)
         }
 
         return SearchResults(

@@ -298,20 +298,26 @@ fun ShelfItemCard(
     Column(
         modifier = modifier
             .width(cardWidth)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .bounceClick(pressedScale = 0.94f, onClick = onClick),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
     ) {
-        ArtworkImage(
-            url = item.thumbnailUrl,
-            contentDescription = item.title,
+        GlassCard(
+            shape = if (isArtist) CircleShape else RoundedCornerShape(16.dp),
+            borderAlpha = 0.16f,
+            fillAlpha = 0.4f,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
-            shape = if (isArtist) CircleShape else RoundedCornerShape(14.dp),
-            iconSize = 36.dp,
-            isArtist = isArtist
-        )
+                .aspectRatio(1f)
+        ) {
+            ArtworkImage(
+                url = item.thumbnailUrl,
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = if (isArtist) CircleShape else RoundedCornerShape(16.dp),
+                iconSize = 36.dp,
+                isArtist = isArtist
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = item.title,
@@ -445,35 +451,36 @@ fun ErrorStateView(
 
 @Composable
 fun LoadingShimmerCards(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val alpha by transition.animateFloat(
-        initialValue = 0.25f, targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "shimmerAlpha"
-    )
-    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha)
+    val brush = rememberGlassShimmerBrush()
     Column(
         modifier = modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        repeat(3) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(brush)
+        )
+        repeat(2) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier
-                        .width(160.dp)
+                        .width(150.dp)
                         .height(20.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(base)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(brush)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(3) {
-                        Column(modifier = Modifier.width(148.dp)) {
+                        Column(modifier = Modifier.width(142.dp)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(base)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(brush)
                             )
                             Spacer(Modifier.height(8.dp))
                             Box(
@@ -481,15 +488,7 @@ fun LoadingShimmerCards(modifier: Modifier = Modifier) {
                                     .fillMaxWidth(0.8f)
                                     .height(14.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(base)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.5f)
-                                    .height(12.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(base)
+                                    .background(brush)
                             )
                         }
                     }

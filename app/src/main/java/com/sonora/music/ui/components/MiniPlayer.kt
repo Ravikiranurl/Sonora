@@ -1,13 +1,14 @@
 package com.sonora.music.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -36,11 +39,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.sonora.music.playback.PlayerUiState
 import com.sonora.music.ui.theme.LocalSonoraColors
+import kotlin.math.roundToInt
 
 @Composable
 fun FloatingMiniPlayer(
@@ -53,11 +60,19 @@ fun FloatingMiniPlayer(
 ) {
     val song = playerState.currentSong
     val extra = LocalSonoraColors.current
-    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    val animatedDragX by animateFloatAsState(
+        targetValue = dragX,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "miniDrag"
+    )
 
     AnimatedVisibility(
         visible = song != null,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+        enter = slideInVertically(
+            spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+            initialOffsetY = { it }
+        ) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         modifier = modifier
     ) {
@@ -66,45 +81,80 @@ fun FloatingMiniPlayer(
                 (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
             } else 0f
 
-            Box(
+            val isLight = !extra.isAmoled && MaterialTheme.colorScheme.background.red > 0.7f
+            val glassTint = if (isLight) {
+                Color.White.copy(alpha = 0.86f)
+            } else {
+                Color(0xFF14141D).copy(alpha = 0.84f)
+            }
+
+            GlassCard(
+                shape = RoundedCornerShape(22.dp),
+                tint = glassTint,
+                borderAlpha = 0.22f,
+                elevation = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(extra.miniPlayerBackground)
-                    .border(
-                        width = 1.dp,
-                        color = extra.hairline,
-                        shape = RoundedCornerShape(18.dp)
-                    )
+                    .padding(horizontal = 12.dp)
+                    .offset { IntOffset((animatedDragX * 0.45f).roundToInt(), 0) }
                     .pointerInput(song.id) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragAccum = 0f },
-                            onHorizontalDrag = { _, delta -> dragAccum += delta },
+                            onHorizontalDrag = { _, delta -> dragX += delta },
                             onDragEnd = {
-                                if (dragAccum < -90f) onSkipNext()
-                                else if (dragAccum > 90f) onSkipPrevious()
-                                dragAccum = 0f
-                            }
+                                when {
+                                    dragX < -100f -> onSkipNext()
+                                    dragX > 100f -> onSkipPrevious()
+                                }
+                                dragX = 0f
+                            },
+                            onDragCancel = { dragX = 0f }
                         )
                     }
-                    .clickable(onClick = onExpand)
+                    .bounceClick(pressedScale = 0.97f, onClick = onExpand)
             ) {
+                // Subtle accent wash from current song artwork
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to extra.accent.copy(alpha = 0.16f),
+                                0.55f to Color.Transparent,
+                                1f to extra.accent.copy(alpha = 0.08f)
+                            )
+                        )
+                )
+
                 Column {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ArtworkImage(
-                            url = song.thumbnailUrl,
-                            contentDescription = song.title,
-                            modifier = Modifier.size(44.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            iconSize = 20.dp
-                        )
+                        Box(modifier = Modifier.size(46.dp)) {
+                            ArtworkImage(
+                                url = song.thumbnailUrl,
+                                contentDescription = song.title,
+                                modifier = Modifier.size(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                iconSize = 20.dp
+                            )
+                            if (playerState.isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = 0.36f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EqualizerBars(color = extra.accent, isPlaying = true)
+                                }
+                            }
+                        }
+
                         Spacer(Modifier.width(12.dp))
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = song.title,
@@ -121,10 +171,18 @@ fun FloatingMiniPlayer(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = onTogglePlayPause) {
+
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(extra.accent.copy(alpha = 0.18f))
+                                .bounceClick(pressedScale = 0.88f, onClick = onTogglePlayPause),
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (playerState.isBuffering && !playerState.isPlaying) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
                                     color = extra.accent
                                 )
@@ -132,33 +190,45 @@ fun FloatingMiniPlayer(
                                 Icon(
                                     imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (playerState.isPlaying) "Pause" else "Play",
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(28.dp)
+                                    tint = extra.accent,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
-                        IconButton(onClick = onSkipNext) {
+
+                        IconButton(
+                            onClick = onSkipNext,
+                            modifier = Modifier.size(38.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
                                 contentDescription = "Next",
                                 tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
 
-                    // Razor-thin animated progress strip
+                    // Glowing animated progress strip
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.dp)
-                            .background(extra.hairline.copy(alpha = 0.7f))
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 2.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progress)
-                                .height(2.dp)
-                                .background(extra.accent)
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(extra.accent.copy(alpha = 0.7f), extra.accent)
+                                    )
+                                )
                         )
                     }
                 }

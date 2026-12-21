@@ -76,7 +76,7 @@ fun DetailScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
     ) {
         when {
             detailState.isLoading -> {

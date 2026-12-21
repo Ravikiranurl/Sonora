@@ -116,7 +116,7 @@ fun LibraryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(
             top = 12.dp,
             bottom = bottomPadding.calculateBottomPadding() + 24.dp

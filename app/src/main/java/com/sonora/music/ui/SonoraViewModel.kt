@@ -116,6 +116,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var lastAccentUrl: String? = null
 
     init {
+        viewModelScope.launch {
+            repo.settings.collect { s ->
+                repo.applyAuthCookie(s.ytCookie)
+            }
+        }
         loadHome(null)
         observeCurrentTrackForEffects()
     }
@@ -445,6 +450,27 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repo.clearHistory()
             showToast("Listening history cleared")
+        }
+    }
+
+    fun onYouTubeLoginSuccess(cookie: String) {
+        viewModelScope.launch {
+            val info = repo.saveYouTubeLogin(cookie)
+            val label = info?.name ?: "YouTube Music"
+            showToast("Signed in as $label")
+            loadHome(null)
+        }
+    }
+
+    fun signOutYouTube() {
+        viewModelScope.launch {
+            runCatching {
+                android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                android.webkit.CookieManager.getInstance().flush()
+            }
+            repo.signOutYouTube()
+            showToast("Signed out of YouTube Music")
+            loadHome(null)
         }
     }
 

@@ -58,6 +58,7 @@ class MusicPlayerController(
     private var radioJob: Job? = null
     private var pauseAfterTrack: Boolean = false
     private var lastRecordedSongId: String? = null
+    private var pendingAction: (() -> Unit)? = null
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -146,6 +147,10 @@ class MusicPlayerController(
                         applySkipSilence(settings.skipSilence)
                         applyAudioQuality(settings.audioQuality)
                     }
+                    pendingAction?.let { action ->
+                        pendingAction = null
+                        action()
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context)
@@ -153,7 +158,12 @@ class MusicPlayerController(
     }
 
     fun playSong(song: Song, sourceLabel: String = "Quick Picks", loadRadio: Boolean = true) {
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            pendingAction = { playSong(song, sourceLabel, loadRadio) }
+            connect()
+            return
+        }
         songLookup[song.id] = song
         val item = song.toMediaItem()
         _state.update {
@@ -172,7 +182,7 @@ class MusicPlayerController(
         controller.prepare()
         controller.play()
 
-        if (loadRadio && !song.isLocal) {
+        if (loadRadio && !song.isLocal && !song.id.startsWith("saavn_")) {
             radioJob?.cancel()
             radioJob = scope.launch {
                 val settings = repository.settings.first()
@@ -199,8 +209,13 @@ class MusicPlayerController(
         sourceLabel: String = "Playlist",
         shuffle: Boolean = false
     ) {
-        val controller = mediaController ?: return
         if (songs.isEmpty()) return
+        val controller = mediaController
+        if (controller == null) {
+            pendingAction = { playQueue(songs, startIndex, sourceLabel, shuffle) }
+            connect()
+            return
+        }
         radioJob?.cancel()
         val safeList = if (shuffle) songs.shuffled() else songs
         val safeIdx = if (shuffle) 0 else startIndex.coerceIn(0, safeList.lastIndex)
@@ -456,7 +471,12 @@ class MusicPlayerController(
         val uri = if (isLocal && !localUri.isNullOrBlank()) {
             Uri.parse(localUri)
         } else {
-            SonoraPlaybackService.buildStreamUri(id)
+            SonoraPlaybackService.buildStreamUri(
+                videoId = id,
+                title = title,
+                artist = displayArtist,
+                durationMs = durationMs
+            )
         }
         val metadata = MediaMetadata.Builder()
             .setTitle(title)

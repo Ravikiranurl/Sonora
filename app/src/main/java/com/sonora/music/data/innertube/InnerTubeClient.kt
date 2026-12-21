@@ -15,6 +15,8 @@ import com.sonora.music.domain.ShelfItemType
 import com.sonora.music.domain.Song
 import com.sonora.music.domain.parseDurationText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -65,9 +67,41 @@ class InnerTubeClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
+    private val jioSaavn = JioSaavnClient(httpClient)
 
     @Volatile
     private var visitorData: String? = null
+
+    @Volatile
+    var authCookie: String? = null
+
+    private fun ensureVisitorData(): String? {
+        visitorData?.let { if (it.isNotBlank()) return it }
+        return runCatching {
+            val reqBody = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", "1.20250129.01.00")
+                        put("hl", "en")
+                        put("gl", "US")
+                    }
+                }
+            }
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
+                .post(reqBody.toString().toRequestBody(jsonMediaType))
+                .header("User-Agent", WEB_USER_AGENT)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val parsed = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                parsed.obj("responseContext")?.str("visitorData")?.also {
+                    if (it.isNotBlank()) visitorData = it
+                }
+            }
+        }.getOrNull()
+    }
 
     private fun webRemixContext(hl: String = "en", gl: String = "US"): JsonObject = buildJsonObject {
         putJsonObject("client") {
@@ -82,16 +116,24 @@ class InnerTubeClient(
     private suspend fun postMusic(endpoint: String, body: JsonObject): JsonObject =
         withContext(Dispatchers.IO) {
             val url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+            val cookie = authCookie
+            val authHeader = YouTubeAuth.buildAuthorizationHeader(cookie, "https://music.youtube.com")
             val request = Request.Builder()
                 .url(url)
                 .post(body.toString().toRequestBody(jsonMediaType))
                 .header("User-Agent", WEB_USER_AGENT)
                 .header("Origin", "https://music.youtube.com")
+                .header("X-Origin", "https://music.youtube.com")
                 .header("Referer", "https://music.youtube.com/")
                 .header("X-YouTube-Client-Name", "67")
                 .header("X-YouTube-Client-Version", "1.20250129.01.00")
                 .apply {
                     visitorData?.let { header("X-Goog-Visitor-Id", it) }
+                    if (!cookie.isNullOrBlank() && !authHeader.isNullOrBlank()) {
+                        header("Cookie", cookie)
+                        header("Authorization", authHeader)
+                        header("X-Goog-AuthUser", "0")
+                    }
                 }
                 .build()
 
@@ -108,10 +150,83 @@ class InnerTubeClient(
             }
         }
 
-    suspend fun fetchHome(params: String? = null): HomeFeedResult {
+    suspend fun fetchAccountInfo(): YouTubeAccountInfo? {
+        if (!YouTubeAuth.hasValidSession(authCookie)) return null
         val body = buildJsonObject {
             put("context", webRemixContext())
-            put("browseId", "FEmusic_home")
+        }
+        val root = runCatching { postMusic("account/account_menu", body) }.getOrNull() ?: return null
+        return findAccountHeader(root)
+    }
+
+    private fun findAccountHeader(node: JsonObject): YouTubeAccountInfo? {
+        val actions = node.arr("actions").orEmpty()
+        for (action in actions) {
+            val header = action.obj()
+                ?.obj("openPopupAction")
+                ?.obj("popup")
+                ?.obj("multiPageMenuRenderer")
+                ?.obj("header")
+                ?.obj("activeAccountHeaderRenderer")
+            if (header != null) {
+                val name = extractRunsText(header.obj("accountName")) ?: "YouTube User"
+                val handle = extractRunsText(header.obj("channelHandle"))
+                    ?: extractRunsText(header.obj("email"))
+                    .orEmpty()
+                val avatar = extractBestThumbnailObject(header.obj("accountPhoto"))
+                return YouTubeAccountInfo(name = name, handle = handle, avatarUrl = avatar)
+            }
+        }
+        return null
+    }
+
+    suspend fun fetchHome(params: String? = null): HomeFeedResult = coroutineScope {
+        val homeDeferred = async {
+            runCatching { fetchBrowseFeed("FEmusic_home", params) }.getOrNull()
+        }
+        // Only enrich default For You feed so mood filtering stays focused
+        val exploreDeferred = async<HomeFeedResult?> {
+            if (params.isNullOrBlank()) runCatching { fetchBrowseFeed("FEmusic_explore", null) }.getOrNull()
+            else null
+        }
+        val saavnDeferred = async<List<HomeSection>> {
+            if (params.isNullOrBlank()) runCatching { jioSaavn.fetchTrendingShelf() }.getOrDefault(emptyList())
+            else emptyList()
+        }
+
+        val homeFeed = homeDeferred.await()
+        val exploreFeed = exploreDeferred.await()
+        val saavnSections = saavnDeferred.await()
+
+        val moods = homeFeed?.moods.orEmpty()
+        val combinedSections = mutableListOf<HomeSection>()
+        val seenTitles = mutableSetOf<String>()
+
+        fun addUnique(list: List<HomeSection>) {
+            for (sec in list) {
+                val key = sec.title.trim().lowercase()
+                if (sec.items.isNotEmpty() && seenTitles.add(key)) {
+                    combinedSections.add(sec)
+                }
+            }
+        }
+
+        // Put instant-play Top Trending right up front alongside Home & Explore
+        addUnique(homeFeed?.sections.orEmpty())
+        addUnique(saavnSections)
+        addUnique(exploreFeed?.sections.orEmpty())
+
+        if (combinedSections.isEmpty() && homeFeed == null && exploreFeed == null) {
+            throw IllegalStateException("Check your internet connection and try again.")
+        }
+
+        HomeFeedResult(moods = moods, sections = combinedSections)
+    }
+
+    private suspend fun fetchBrowseFeed(browseId: String, params: String?): HomeFeedResult {
+        val body = buildJsonObject {
+            put("context", webRemixContext())
+            put("browseId", browseId)
             if (!params.isNullOrBlank()) {
                 put("params", params)
             }
@@ -528,11 +643,15 @@ class InnerTubeClient(
     suspend fun resolveAudioStream(
         videoId: String,
         quality: AudioQuality = AudioQuality.HIGH,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        title: String = "",
+        artist: String = "",
+        durationMs: Long = 0L
     ): ResolvedStream = withContext(Dispatchers.IO) {
+        val cacheKey = "${videoId}_${quality.name}"
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
-            streamCache[videoId]?.let { cached ->
+            streamCache[cacheKey]?.let { cached ->
                 if (cached.expiresAtMs > now + 60_000L) {
                     return@withContext cached
                 }
@@ -540,38 +659,58 @@ class InnerTubeClient(
         }
 
         val errors = mutableListOf<String>()
-        for (profile in PLAYER_PROFILES) {
+
+        // Tier 1: Direct full-length 320/160/96 kbps AAC MP4 via JioSaavn API
+        // (Zero PoToken, zero 1MB CDN range cutoff, instant seeking across entire track)
+        if (title.isNotBlank()) {
             try {
-                val stream = fetchStreamWithProfile(videoId, profile, quality)
-                if (stream != null) {
-                    streamCache[videoId] = stream
-                    return@withContext stream
+                val saavnStream = jioSaavn.resolveStream(title, artist, durationMs, quality)
+                if (saavnStream != null) {
+                    streamCache[cacheKey] = saavnStream
+                    return@withContext saavnStream
                 }
             } catch (e: Exception) {
-                errors.add("${profile.clientName}: ${e.message}")
+                errors.add("JioSaavn: ${e.message}")
             }
         }
 
-        // Secondary fallback via public Piped API instances if InnerTube requires PoToken/cipher
-        for (instance in PIPED_INSTANCES) {
-            try {
-                val stream = fetchStreamFromPiped(instance, videoId, quality)
-                if (stream != null) {
-                    streamCache[videoId] = stream
-                    return@withContext stream
+        // Tier 2: YouTube Music InnerTube (ANDROID_VR 1.65.10 / ANDROID / IOS with visitorData)
+        if (!videoId.startsWith("saavn_")) {
+            val vd = ensureVisitorData()
+            for (profile in PLAYER_PROFILES) {
+                try {
+                    val stream = fetchStreamWithProfile(videoId, profile, quality, vd)
+                    if (stream != null) {
+                        streamCache[cacheKey] = stream
+                        return@withContext stream
+                    }
+                } catch (e: Exception) {
+                    errors.add("${profile.clientName}: ${e.message}")
                 }
-            } catch (e: Exception) {
-                errors.add("$instance: ${e.message}")
             }
         }
 
-        throw IllegalStateException("Unable to resolve playable audio stream for $videoId (${errors.take(2).joinToString("; ")})")
+        // Tier 3: Audius Open Network fallback (verified HTTP 206 full-track streaming)
+        if (title.isNotBlank()) {
+            try {
+                val audiusStream = jioSaavn.resolveAudiusFallback(title, artist)
+                if (audiusStream != null) {
+                    streamCache[cacheKey] = audiusStream
+                    return@withContext audiusStream
+                }
+            } catch (e: Exception) {
+                errors.add("Audius: ${e.message}")
+            }
+        }
+
+        throw IllegalStateException("Unable to resolve playable audio stream for $videoId (${errors.take(3).joinToString("; ")})")
     }
 
     private fun fetchStreamWithProfile(
         videoId: String,
         profile: ClientProfile,
-        quality: AudioQuality
+        quality: AudioQuality,
+        visitorId: String?
     ): ResolvedStream? {
         val body = buildJsonObject {
             putJsonObject("context") {
@@ -583,6 +722,7 @@ class InnerTubeClient(
                     profile.deviceModel?.let { put("deviceModel", it) }
                     profile.osName?.let { put("osName", it) }
                     profile.osVersion?.let { put("osVersion", it) }
+                    visitorId?.let { put("visitorData", it) }
                     put("hl", "en")
                     put("gl", "US")
                     put("utcOffsetMinutes", 0)
@@ -599,6 +739,7 @@ class InnerTubeClient(
             .header("User-Agent", profile.userAgent)
             .header("X-YouTube-Client-Name", profile.clientId)
             .header("X-YouTube-Client-Version", profile.clientVersion)
+            .apply { visitorId?.let { header("X-Goog-Visitor-Id", it) } }
             .build()
 
         httpClient.newCall(request).execute().use { response ->
@@ -922,14 +1063,24 @@ class InnerTubeClient(
             ClientProfile(
                 clientName = "ANDROID_VR",
                 clientId = "28",
-                clientVersion = "1.60.19",
+                clientVersion = "1.65.10",
                 baseUrl = "https://www.youtube.com",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
                 androidSdkVersion = 32,
                 deviceMake = "Oculus",
                 deviceModel = "Quest 3",
                 osName = "Android",
                 osVersion = "12L"
+            ),
+            ClientProfile(
+                clientName = "ANDROID",
+                clientId = "3",
+                clientVersion = "20.10.38",
+                baseUrl = "https://www.youtube.com",
+                userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+                androidSdkVersion = 34,
+                osName = "Android",
+                osVersion = "14"
             ),
             ClientProfile(
                 clientName = "IOS",
@@ -941,30 +1092,7 @@ class InnerTubeClient(
                 deviceModel = "iPhone16,2",
                 osName = "iPhone",
                 osVersion = "18.2.22C152"
-            ),
-            ClientProfile(
-                clientName = "ANDROID_MUSIC",
-                clientId = "21",
-                clientVersion = "7.27.52",
-                baseUrl = "https://music.youtube.com",
-                userAgent = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US) gzip",
-                androidSdkVersion = 34,
-                osName = "Android",
-                osVersion = "14"
-            ),
-            ClientProfile(
-                clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-                clientId = "85",
-                clientVersion = "2.0",
-                baseUrl = "https://www.youtube.com",
-                userAgent = WEB_USER_AGENT
             )
-        )
-
-        private val PIPED_INSTANCES = listOf(
-            "https://pipedapi.kavin.rocks",
-            "https://pipedapi.adminforge.de",
-            "https://api.piped.private.coffee"
         )
     }
 }

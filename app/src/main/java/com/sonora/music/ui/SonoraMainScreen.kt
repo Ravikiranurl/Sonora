@@ -65,6 +65,7 @@ import com.sonora.music.ui.screens.HomeScreen
 import com.sonora.music.ui.screens.LibraryScreen
 import com.sonora.music.ui.screens.SearchScreen
 import com.sonora.music.ui.screens.SettingsScreen
+import com.sonora.music.ui.screens.YouTubeLoginScreen
 import com.sonora.music.ui.theme.LocalSonoraColors
 
 private enum class MainTab(
@@ -102,6 +103,7 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
 
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
     var showingDetail by remember { mutableStateOf(false) }
+    var showingLogin by remember { mutableStateOf(false) }
     var lastDetailRequest by remember { mutableStateOf<Pair<String, DetailType>?>(null) }
     var playerExpanded by remember { mutableStateOf(false) }
 
@@ -119,10 +121,13 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
         }
     }
 
-    BackHandler(enabled = playerExpanded) {
+    BackHandler(enabled = showingLogin) {
+        showingLogin = false
+    }
+    BackHandler(enabled = !showingLogin && playerExpanded) {
         playerExpanded = false
     }
-    BackHandler(enabled = !playerExpanded && showingDetail) {
+    BackHandler(enabled = !showingLogin && !playerExpanded && showingDetail) {
         showingDetail = false
     }
 
@@ -210,13 +215,25 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                             homeState = homeState,
                             recentlyPlayed = recentlyPlayed,
                             currentSongId = playerState.currentSong?.id,
+                            isPlaying = playerState.isPlaying,
+                            downloadedIds = downloadedIds,
+                            accountAvatarUrl = settings.ytAccountAvatarUrl,
+                            isSignedIn = settings.isSignedIn,
                             bottomPadding = contentBottomPadding,
                             onMoodClick = { params -> viewModel.loadHome(params) },
                             onShelfItemClick = { item ->
                                 viewModel.handleShelfItemClick(item, openRemoteDetail)
                             },
-                            onPlaySong = { song -> viewModel.player.playSong(song, "Jump Back In") },
+                            onPlaySong = { song -> viewModel.player.playSong(song, "Quick Picks") },
+                            onSongMore = { song ->
+                                optionSong = song
+                                optionRemoveFromPlaylistId = null
+                            },
                             onQuickSearchClick = { activeTab = MainTab.SEARCH },
+                            onAccountClick = {
+                                if (settings.isSignedIn) activeTab = MainTab.SETTINGS
+                                else showingLogin = true
+                            },
                             onRetry = { viewModel.loadHome(homeState.selectedMoodParams) }
                         )
 
@@ -290,7 +307,9 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                             onSkipSilenceChange = viewModel::setSkipSilence,
                             onAutoplayRadioChange = viewModel::setAutoplayRadio,
                             onClearLyricsCache = viewModel::clearLyricsCache,
-                            onClearHistory = viewModel::clearHistory
+                            onClearHistory = viewModel::clearHistory,
+                            onSignInClick = { showingLogin = true },
+                            onSignOutClick = viewModel::signOutYouTube
                         )
                     }
                 }
@@ -331,6 +350,20 @@ fun SonoraMainScreen(viewModel: SonoraViewModel) {
                 onSetSpeed = { sp -> viewModel.player.setPlaybackSpeed(sp) },
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onToggleSkipSilence = viewModel::setSkipSilence
+            )
+        }
+        // Full-screen YouTube / Google Login WebView Overlay
+        AnimatedVisibility(
+            visible = showingLogin,
+            enter = slideInVertically(tween(300), initialOffsetY = { it }) + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(260), targetOffsetY = { it }) + fadeOut(tween(180))
+        ) {
+            YouTubeLoginScreen(
+                onBack = { showingLogin = false },
+                onLoginSuccess = { cookie ->
+                    showingLogin = false
+                    viewModel.onYouTubeLoginSuccess(cookie)
+                }
             )
         }
     }

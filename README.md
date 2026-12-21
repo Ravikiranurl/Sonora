@@ -5,7 +5,9 @@ A clean, AMOLED-first Android music streaming app built with **Kotlin**, **Jetpa
 ## Features
 
 - **Pure Black AMOLED UI** — True `#000000` background with hairline borders, smooth animations, Charcoal Dark & Light theme options, and dynamic album-art accent tinting via AndroidX Palette.
-- **Ad-Free Streaming via InnerTube** — Browse YouTube Music Home moods & shelves, search songs/videos/albums/artists/playlists with live autocomplete suggestions, and stream with background playback and smart radio autoplay.
+- **Ad-Free Streaming (3-Tier Resolver)** — Browse YouTube Music Home moods, Explore (`New albums & singles`, `Trending`, `New music videos`), and Top Trending charts with instant playback via direct 320 kbps AAC MP4 streams (JioSaavn API), YouTube Music InnerTube (`ANDROID_VR` / `ANDROID` / `IOS`), and Audius fallback.
+- **Optional Google / YouTube Music Sign-In** — Sign in with your Google account directly inside Sonora (via WebView + `SAPISIDHASH` session cookies) to load personalized YouTube Music feeds while keeping credentials strictly inside Android's `CookieManager`.
+- **Lush Home Feed** — Featured spotlight card, always-filled 2×3 Quick Picks grid, inline Hot Right Now track list, and rich horizontal carousels.
 - **Synced Lyrics (LRCLIB)** — Real-time rolling lyrics with automatic caching in Room and tap-to-seek support.
 - **Full Background Playback (Media3)** — `MediaSessionService` foreground notification, lock-screen & Bluetooth controls, floating swipeable mini-player, full-screen Now Playing overlay, queue reordering, playback speed (0.75x–2.0x), sleep timer, and Skip Silence.
 - **Offline Downloads** — Save tracks locally to app storage for seamless offline playback.

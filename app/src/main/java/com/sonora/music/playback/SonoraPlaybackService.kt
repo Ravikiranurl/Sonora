@@ -66,16 +66,24 @@ class SonoraPlaybackService : MediaSessionService() {
                     return@Factory dataSpec.withUri(Uri.fromFile(File(localPath)))
                 }
 
-                // Otherwise resolve live stream URL from InnerTube
+                // Otherwise resolve live stream URL via 3-tier resolver (JioSaavn -> InnerTube -> Audius)
+                val title = uri.getQueryParameter("title").orEmpty()
+                val artist = uri.getQueryParameter("artist").orEmpty()
+                val durMs = uri.getQueryParameter("dur")?.toLongOrNull() ?: 0L
                 val resolved = runBlocking {
                     app.repository.innerTube.resolveAudioStream(
                         videoId = videoId,
                         quality = currentQuality,
-                        forceRefresh = false
+                        forceRefresh = false,
+                        title = title,
+                        artist = artist,
+                        durationMs = durMs
                     )
                 }
-                httpFactory.setUserAgent(resolved.userAgent)
-                dataSpec.withUri(Uri.parse(resolved.url))
+                dataSpec.buildUpon()
+                    .setUri(Uri.parse(resolved.url))
+                    .setHttpRequestHeaders(mapOf("User-Agent" to resolved.userAgent))
+                    .build()
             } else {
                 dataSpec
             }
@@ -154,7 +162,18 @@ class SonoraPlaybackService : MediaSessionService() {
         const val ARG_ENABLED = "enabled"
         const val ARG_QUALITY = "quality"
 
-        fun buildStreamUri(videoId: String): Uri =
-            Uri.parse("$SONORA_SCHEME://$SONORA_HOST/$videoId")
+        fun buildStreamUri(
+            videoId: String,
+            title: String = "",
+            artist: String = "",
+            durationMs: Long = 0L
+        ): Uri = Uri.Builder()
+            .scheme(SONORA_SCHEME)
+            .authority(SONORA_HOST)
+            .appendPath(videoId)
+            .appendQueryParameter("title", title)
+            .appendQueryParameter("artist", artist)
+            .appendQueryParameter("dur", durationMs.toString())
+            .build()
     }
 }

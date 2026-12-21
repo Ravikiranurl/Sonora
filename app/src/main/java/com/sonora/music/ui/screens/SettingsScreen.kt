@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -29,9 +31,13 @@ import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -44,12 +50,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sonora.music.BuildConfig
 import com.sonora.music.data.prefs.UserSettings
 import com.sonora.music.domain.AudioQuality
 import com.sonora.music.domain.ThemeMode
 import com.sonora.music.domain.formatBytes
+import com.sonora.music.ui.components.ArtworkImage
 import com.sonora.music.ui.theme.LocalSonoraColors
 
 @Composable
@@ -64,6 +72,8 @@ fun SettingsScreen(
     onAutoplayRadioChange: (Boolean) -> Unit,
     onClearLyricsCache: () -> Unit,
     onClearHistory: () -> Unit,
+    onSignInClick: () -> Unit,
+    onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -83,6 +93,89 @@ fun SettingsScreen(
     ) {
         item {
             Text("Settings", style = MaterialTheme.typography.displaySmall)
+        }
+
+        // YouTube Music / Google Account Section
+        item {
+            SettingsGroupCard(title = "YouTube Music Account") {
+                if (settings.isSignedIn) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ArtworkImage(
+                            url = settings.ytAccountAvatarUrl,
+                            contentDescription = settings.ytAccountName ?: "Account",
+                            modifier = Modifier.size(48.dp),
+                            shape = CircleShape,
+                            isArtist = true,
+                            iconSize = 26.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = settings.ytAccountName ?: "YouTube Music",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = settings.ytAccountHandle?.takeIf { it.isNotBlank() } ?: "Connected via Google",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extra.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSignOutClick,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Sign out", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = extra.accent,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Connect your YouTube Music account for personalized picks and improved playback.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extra.textMuted
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onSignInClick,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Login, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign in to YouTube Music")
+                        }
+                    }
+                }
+            }
         }
 
         // Appearance Section

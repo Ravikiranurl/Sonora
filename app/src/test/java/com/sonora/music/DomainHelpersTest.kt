@@ -1,5 +1,6 @@
 package com.sonora.music
 
+import com.sonora.music.data.innertube.YouTubeAuth
 import com.sonora.music.domain.findActiveLyricIndex
 import com.sonora.music.domain.formatBytes
 import com.sonora.music.domain.formatDuration
@@ -74,5 +75,23 @@ class DomainHelpersTest {
         assertEquals("512 KB", formatBytes(512 * 1024L))
         assertEquals("4.5 MB", formatBytes((4.5 * 1024 * 1024).toLong()))
         assertEquals("1.25 GB", formatBytes((1.25 * 1024 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun youTubeAuth_parsesCookieAndBuildsValidSapisidHash() {
+        val cookie = "SID=abc; SAPISID=my_secret_sid/xyz; PREF=f1=50000000"
+        assertTrue(YouTubeAuth.hasValidSession(cookie))
+        assertEquals("my_secret_sid/xyz", YouTubeAuth.extractSapisid(cookie))
+
+        val header = YouTubeAuth.buildAuthorizationHeader(cookie, "https://music.youtube.com", 1700000000L)
+        assertTrue(header != null && header.startsWith("SAPISIDHASH 1700000000_"))
+        assertEquals(40, header!!.substringAfter("_").length)
+    }
+
+    @Test
+    fun youTubeAuth_rejectsEmptyOrMissingSapisidCookie() {
+        assertEquals(false, YouTubeAuth.hasValidSession(null))
+        assertEquals(false, YouTubeAuth.hasValidSession("PREF=f1=500; YSC=123"))
+        assertEquals(null, YouTubeAuth.buildAuthorizationHeader("PREF=f1=500"))
     }
 }

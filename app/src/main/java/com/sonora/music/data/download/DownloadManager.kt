@@ -64,7 +64,14 @@ class OfflineDownloadManager(
         scope.launch {
             runCatching {
                 songDao.upsertPreservingState(SongEntity.fromDomain(song))
-                val resolved = innerTubeClient.resolveAudioStream(song.id, quality, forceRefresh = true)
+                val resolved = innerTubeClient.resolveAudioStream(
+                    videoId = song.id,
+                    quality = quality,
+                    forceRefresh = true,
+                    title = song.title,
+                    artist = song.displayArtist,
+                    durationMs = song.durationMs
+                )
                 val ext = if (resolved.mimeType.contains("webm")) "webm" else "m4a"
                 val outFile = File(downloadsDir, "${song.id}.$ext")
                 val tmpFile = File(downloadsDir, "${song.id}.tmp")

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.sonora.music.data.innertube.YouTubeAuth
 import com.sonora.music.domain.AudioQuality
 import com.sonora.music.domain.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -22,8 +23,15 @@ data class UserSettings(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val skipSilence: Boolean = false,
     val autoplayRadio: Boolean = true,
-    val recentSearches: List<String> = emptyList()
-)
+    val recentSearches: List<String> = emptyList(),
+    val ytCookie: String? = null,
+    val ytAccountName: String? = null,
+    val ytAccountHandle: String? = null,
+    val ytAccountAvatarUrl: String? = null
+) {
+    val isSignedIn: Boolean
+        get() = YouTubeAuth.hasValidSession(ytCookie)
+}
 
 class AppPreferences(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -35,6 +43,10 @@ class AppPreferences(private val context: Context) {
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
         val AUTOPLAY_RADIO = booleanPreferencesKey("autoplay_radio")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        val YT_COOKIE = stringPreferencesKey("yt_cookie")
+        val YT_ACCOUNT_NAME = stringPreferencesKey("yt_account_name")
+        val YT_ACCOUNT_HANDLE = stringPreferencesKey("yt_account_handle")
+        val YT_ACCOUNT_AVATAR = stringPreferencesKey("yt_account_avatar")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -54,7 +66,11 @@ class AppPreferences(private val context: Context) {
             audioQuality = quality,
             skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
             autoplayRadio = prefs[Keys.AUTOPLAY_RADIO] ?: true,
-            recentSearches = recents
+            recentSearches = recents,
+            ytCookie = prefs[Keys.YT_COOKIE],
+            ytAccountName = prefs[Keys.YT_ACCOUNT_NAME],
+            ytAccountHandle = prefs[Keys.YT_ACCOUNT_HANDLE],
+            ytAccountAvatarUrl = prefs[Keys.YT_ACCOUNT_AVATAR]
         )
     }
 
@@ -76,6 +92,32 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoplayRadio(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTOPLAY_RADIO] = enabled }
+    }
+
+    suspend fun setYouTubeAccount(
+        cookie: String,
+        name: String?,
+        handle: String?,
+        avatarUrl: String?
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.YT_COOKIE] = cookie
+            if (!name.isNullOrBlank()) prefs[Keys.YT_ACCOUNT_NAME] = name
+            else prefs.remove(Keys.YT_ACCOUNT_NAME)
+            if (!handle.isNullOrBlank()) prefs[Keys.YT_ACCOUNT_HANDLE] = handle
+            else prefs.remove(Keys.YT_ACCOUNT_HANDLE)
+            if (!avatarUrl.isNullOrBlank()) prefs[Keys.YT_ACCOUNT_AVATAR] = avatarUrl
+            else prefs.remove(Keys.YT_ACCOUNT_AVATAR)
+        }
+    }
+
+    suspend fun clearYouTubeAccount() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.YT_COOKIE)
+            prefs.remove(Keys.YT_ACCOUNT_NAME)
+            prefs.remove(Keys.YT_ACCOUNT_HANDLE)
+            prefs.remove(Keys.YT_ACCOUNT_AVATAR)
+        }
     }
 
     suspend fun addRecentSearch(query: String) {

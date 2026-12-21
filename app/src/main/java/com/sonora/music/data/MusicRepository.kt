@@ -9,6 +9,7 @@ import com.sonora.music.data.db.SonoraDatabase
 import com.sonora.music.data.download.OfflineDownloadManager
 import com.sonora.music.data.innertube.HomeFeedResult
 import com.sonora.music.data.innertube.InnerTubeClient
+import com.sonora.music.data.innertube.YouTubeAccountInfo
 import com.sonora.music.data.local.LocalMusicRepository
 import com.sonora.music.data.lyrics.LyricsClient
 import com.sonora.music.data.prefs.AppPreferences
@@ -121,4 +122,25 @@ class MusicRepository(
 
     suspend fun clearLyricsCache() = db.lyricsDao().clearAll()
     suspend fun clearHistory() = db.historyDao().clearAll()
+
+    fun applyAuthCookie(cookie: String?) {
+        innerTube.authCookie = cookie?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun saveYouTubeLogin(cookie: String): YouTubeAccountInfo? {
+        innerTube.authCookie = cookie
+        val info = runCatching { innerTube.fetchAccountInfo() }.getOrNull()
+        prefs.setYouTubeAccount(
+            cookie = cookie,
+            name = info?.name ?: "YouTube Music Account",
+            handle = info?.handle.orEmpty(),
+            avatarUrl = info?.avatarUrl
+        )
+        return info
+    }
+
+    suspend fun signOutYouTube() {
+        innerTube.authCookie = null
+        prefs.clearYouTubeAccount()
+    }
 }
